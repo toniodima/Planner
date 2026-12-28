@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="PLANNER">
+<meta name="color-scheme" content="light dark">
+<link rel="apple-touch-icon" href="icona.png">
+<link rel="manifest" href="manifest.json">
+<title>PLANNER</title>
+<style>
+:root{--bg:#F2F2F7;--card:#fff;--tx:#000;--sec:#6C6C70;--line:#D1D1D6;--blue:#007AFF;--s0:#D1D1D6;--s1:#FFCC00;--s2:#FF3B30;--s3:#34C759}
+@media(prefers-color-scheme:dark){:root{--bg:#000;--card:#1C1C1E;--tx:#fff;--sec:#98989F;--line:#38383A;--blue:#0A84FF;--s0:#48484A}}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--tx);font:17px -apple-system,sans-serif;padding:env(safe-area-inset-top) 14px calc(env(safe-area-inset-bottom) + 20px);max-width:520px;margin:auto}
+button,input,select,textarea{font:inherit;color:inherit}
+button{background:none;border:0;cursor:pointer;min-height:44px}
+.bar{display:flex;justify-content:space-between;align-items:center}
+.nav{color:var(--blue);padding:0 8px}.big{font-size:30px}
+h1{font-size:28px;margin:4px 0 14px}
+small{color:var(--sec);letter-spacing:1px}
+.cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));background:var(--card);border-radius:16px;padding:8px 4px;text-align:center}
+.cal button{padding:6px 4px 9px;border-top:.5px solid var(--line)}
+.cal span{display:block;width:28px;height:28px;line-height:28px;margin:0 auto 3px;border-radius:50%;font-size:16px}
+.oggi span{background:var(--blue);color:#fff}
+.cal i{display:block;height:4px;border-radius:2px;margin-top:2px}.cal i:nth-of-type(3){margin-top:5px}
+.wd{font-size:12px;color:var(--sec);padding-bottom:6px}
+.box{background:var(--card);border-radius:14px;padding:14px 16px;margin-top:12px}
+.slot{display:block;width:100%;text-align:left;border-radius:16px;padding:16px;margin-bottom:12px;min-height:104px;overflow-wrap:anywhere}
+.c0{background:var(--s0)}.c1{background:var(--s1);color:#000}.c2{background:var(--s2);color:#000}.c3{background:var(--s3);color:#000}
+label{display:block;margin-top:14px;color:var(--sec);font-size:14px}
+.f{display:block;width:100%;background:var(--card);border:0;border-radius:12px;padding:12px;margin-top:4px;font-size:17px;color:var(--tx);min-height:46px;text-align:left}
+.main{width:100%;background:var(--blue);color:#fff;border-radius:12px;margin-top:18px}
+.red{width:100%;color:var(--s2);margin-top:8px}
+dialog{border:0;border-radius:18px;background:var(--card);color:var(--tx);width:min(320px,90vw);padding:14px}
+dialog::backdrop{background:#0006}
+dialog button{display:block;width:100%;border-radius:12px;margin-top:8px}
+</style>
+</head>
+<body>
+<main id="app"></main>
+<dialog id="dlg"></dialog>
+<script src="pdf.js"></script>
+<script>
+const KEY='planner-v1',SALE=['Sala 1 piano terra – Mattina','Sala 1 piano terra – Pomeriggio','Sala 2 piano superiore – Mattina','Sala 2 piano superiore – Pomeriggio'],STATI=['Libero','Provvisorio','Acconto','Saldo'],MESI=['Gennaio','Febbraio','Marzo','Aprile','Maggio','Giugno','Luglio','Agosto','Settembre','Ottobre','Novembre','Dicembre'];
+const app=document.getElementById('app'),dlg=document.getElementById('dlg');
+let db={pren:{},pacchetti:['Silver','Gold','Platinum','Superior']},blocco=false;
+try{const s=localStorage.getItem(KEY);if(s)db=JSON.parse(s)}catch(e){blocco=true;alert('Impossibile leggere i dati salvati. Non modifico nulla: chiudi e riapri l’app.')}
+function nomiMeet(){if(db.pacchetti.every((p,n)=>p==='Pacchetto '+(n+1)))db.pacchetti=['Silver','Gold','Platinum','Superior']}
+nomiMeet();
+let oggi=new Date(),anno=oggi.getFullYear(),mese=oggi.getMonth();
+const esc=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const chiave=(g,i)=>anno+'-'+String(mese+1).padStart(2,'0')+'-'+String(g).padStart(2,'0')+'-'+i;
+const stato=(g,i)=>db.pren[chiave(g,i)]?.stato||0;
+function salva(){if(blocco)return false;try{localStorage.setItem(KEY,JSON.stringify(db));return true}catch(e){alert('Salvataggio non riuscito.');return false}}
+function on(id,fn){document.getElementById(id).onclick=fn}
+async function invia(f){if(navigator.canShare?.({files:[f]})){try{await navigator.share({files:[f]})}catch(e){}return}
+ const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;a.click()}
+function calendario(){
+ const giorni=new Date(anno,mese+1,0).getDate(),vuoti=(new Date(anno,mese,1).getDay()+6)%7;
+ let n=0,h=['L','M','M','G','V','S','D'].map(x=>`<div class="wd">${x}</div>`).join('')+'<div></div>'.repeat(vuoti);
+ for(let g=1;g<=giorni;g++){
+  const oggiSi=g===oggi.getDate()&&mese===oggi.getMonth()&&anno===oggi.getFullYear();
+  const st=[0,1,2,3].map(i=>stato(g,i));n+=st.filter(Boolean).length;
+  h+=`<button data-g="${g}" class="${oggiSi?'oggi':''}" aria-label="${g}: ${st.map(s=>STATI[s]).join(', ')}"><span>${g}</span>${st.map(s=>`<i class="c${s}"></i>`).join('')}</button>`;
+ }
+ app.innerHTML=`<div class="bar"><button class="nav big" id="prev" aria-label="Mese precedente">‹</button><button class="nav" id="imp">Impostazioni</button><button class="nav big" id="next" aria-label="Mese successivo">›</button></div>
+ <small>PLANNER</small><h1>${MESI[mese]} ${anno}</h1><div class="cal">${h}</div>
+ <div class="box bar"><span>N. prenotazioni: <b>${n} / ${giorni*4}</b></span><button class="nav" id="stampa">Stampa</button></div>`;
+ on('stampa',()=>invia(new File([creaPDF(anno,mese,MESI[mese]+' '+anno,db.pren,db.pacchetti)],`planner-${anno}-${mese+1}.pdf`,{type:'application/pdf'})));
+ const vai=d=>{const x=new Date(anno,mese+d,1);anno=x.getFullYear();mese=x.getMonth();calendario()};
+ on('prev',()=>vai(-1));on('next',()=>vai(1));on('imp',impostazioni);
+ app.querySelectorAll('[data-g]').forEach(b=>b.onclick=()=>giorno(+b.dataset.g));
+}
+function testata(titolo,indietro){app.innerHTML=`<button class="nav" id="back">‹ Indietro</button><h1>${titolo}</h1>`;on('back',indietro);scrollTo(0,0)}
+function giorno(g){
+ const nome=new Date(anno,mese,g).toLocaleDateString('it-IT',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
+ testata(nome,calendario);
+ SALE.forEach((s,i)=>{const p=db.pren[chiave(g,i)],b=document.createElement('button');
+  b.className='slot c'+stato(g,i);
+  b.innerHTML=`<b>${s.toUpperCase()}</b><br>${p?`${esc(p.nome)}<br>${esc(db.pacchetti[p.pacchetto])} · ${STATI[p.stato]}`+(p.note?`<br>${esc(p.note)}`:''):'Libero'}`;
+  b.onclick=()=>scheda(g,i);app.append(b)});
+}
+function scheda(g,i){
+ const k=chiave(g,i),old=db.pren[k];let st=old?old.stato:1;
+ testata('Prenotazione',()=>giorno(g));
+ app.insertAdjacentHTML('beforeend',`<div>${SALE[i]}</div><label>Stato<button class="f" id="st"></button></label>
+ <label>Festeggiato<input class="f" id="nome" value="${esc(old?.nome||'')}"></label>
+ <label>Pacchetto<select class="f" id="pac">${db.pacchetti.map((p,n)=>`<option value="${n}" ${old?.pacchetto===n?'selected':''}>${esc(p)}</option>`).join('')}</select></label>
+ <label>Note<textarea class="f" id="note" rows="4">${esc(old?.note||'')}</textarea></label>
+ <button class="main" id="ok">Salva</button>${old?'<button class="red" id="del">Elimina prenotazione</button>':''}`);
+ const bs=document.getElementById('st'),mostra=()=>{bs.textContent=STATI[st];bs.className='f c'+st};mostra();
+ const elimina=()=>{if(confirm('Eliminare la prenotazione? Tutti i dati di questa casella saranno cancellati.')){delete db.pren[k];if(salva())giorno(g)}};
+ bs.onclick=e=>{e.preventDefault();
+  dlg.innerHTML=STATI.map((s,n)=>`<button class="c${n}" data-s="${n}">${s}</button>`).join('')+'<button class="nav" data-s="x">Annulla</button>';
+  dlg.querySelectorAll('button').forEach(b=>b.onclick=()=>{dlg.close();const v=b.dataset.s;if(v==='x')return;if(v==='0'){if(old)elimina();else giorno(g);return}st=+v;mostra()});
+  dlg.showModal()};
+ on('ok',()=>{db.pren[k]={stato:st,nome:document.getElementById('nome').value.trim(),pacchetto:+document.getElementById('pac').value,note:document.getElementById('note').value.trim()};if(salva())giorno(g)});
+ if(old)on('del',elimina);
+}
+function impostazioni(){
+ testata('Impostazioni',calendario);
+ app.insertAdjacentHTML('beforeend',db.pacchetti.map((p,n)=>`<label>Nome pacchetto ${n+1}<input class="f pn" value="${esc(p)}"></label>`).join('')+
+ '<button class="main" id="ok">Salva nomi</button><button class="main" id="exp">Esporta backup</button><label>Importa backup<input class="f" type="file" id="file" accept=".json,application/json"></label>');
+ on('ok',()=>{document.querySelectorAll('.pn').forEach((x,n)=>db.pacchetti[n]=x.value.trim()||['Silver','Gold','Platinum','Superior'][n]);if(salva())calendario()});
+ on('exp',async()=>{const f=new File([JSON.stringify(db)],'planner-backup-'+new Date().toISOString().slice(0,10)+'.json',{type:'application/json'});
+  invia(f)});
+ document.getElementById('file').onchange=async e=>{try{const d=JSON.parse(await e.target.files[0].text());
+   if(!d.pren||d.pacchetti?.length!==4||!Object.values(d.pren).every(p=>[1,2,3].includes(p.stato)&&[0,1,2,3].includes(p.pacchetto)))throw 0;
+   if(confirm('Sostituire tutte le prenotazioni con quelle del backup?')){db=d;nomiMeet();blocco=false;if(salva())calendario()}
+  }catch(x){alert('File di backup non valido.')}};
+}
+calendario();
+navigator.storage?.persist?.();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
+</script>
+</body>
+</html>
