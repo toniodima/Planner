@@ -53,7 +53,29 @@ let oggi=new Date(),anno=oggi.getFullYear(),mese=oggi.getMonth();
 const esc=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const chiave=(g,i)=>anno+'-'+String(mese+1).padStart(2,'0')+'-'+String(g).padStart(2,'0')+'-'+i;
 const stato=(g,i)=>db.pren[chiave(g,i)]?.stato||0;
-function salva(){if(blocco)return false;try{localStorage.setItem(KEY,JSON.stringify(db));return true}catch(e){alert('Salvataggio non riuscito.');return false}}
+function salva(){if(blocco)return false;try{localStorage.setItem(KEY,JSON.stringify(db));localStorage.setItem('planner-attesa',Date.now()+'-'+Math.random());setTimeout(backup);return true}catch(e){alert('Salvataggio non riuscito.');return false}}
+const DRIVE='planner-drive';
+const cfg=()=>{try{return JSON.parse(localStorage.getItem(DRIVE))||{}}catch(e){return {}}};
+const valido=d=>d&&d.pren&&d.pacchetti?.length===4&&Object.values(d.pren).every(p=>[1,2,3].includes(p.stato)&&[0,1,2,3].includes(p.pacchetto));
+async function chiama(c,corpo){const x=await (await fetch(c.url,{method:'POST',body:JSON.stringify({chiave:c.chiave,telefono:c.telefono,...corpo})})).json();if(!x.ok)throw new Error(x.errore);return x}
+let invio=false;
+async function backup(){const c=cfg(),v=localStorage.getItem('planner-attesa');if(!c.url||!v||invio||blocco)return;invio=true;
+ try{await chiama(c,{azione:'salva',dati:db});localStorage.setItem(DRIVE,JSON.stringify({...cfg(),ultimo:new Date().toLocaleString('it-IT')}));
+  if(localStorage.getItem('planner-attesa')===v)localStorage.removeItem('planner-attesa');else setTimeout(backup);mostraBackup()}catch(e){mostraBackup()}
+ invio=false}
+function mostraBackup(){const e=document.getElementById('stato-drive');if(!e)return;const c=cfg();
+ e.textContent=!c.url?'Non collegato':(localStorage.getItem('planner-attesa')?'Backup in attesa. ':'Backup aggiornato. ')+'Ultimo riuscito: '+(c.ultimo||'mai')}
+async function collega(){const url=document.getElementById('url').value.trim(),chiave=document.getElementById('key').value.trim();
+ if(!url.startsWith('https://script.google.com/')||!url.endsWith('/exec')||chiave.length<16){alert('Controlla indirizzo (termina con /exec) e chiave (almeno 16 caratteri).');return}
+ const c={url,chiave,telefono:cfg().telefono||Math.random().toString(36).slice(2,8)};
+ try{const x=await chiama(c,{azione:'leggi'});localStorage.setItem(DRIVE,JSON.stringify(c));
+  if(!Object.keys(db.pren).length&&valido(x.dati)&&Object.keys(x.dati.pren).length&&confirm('Su Drive c’è un backup. Ripristinarlo?')){db=x.dati;salva()}
+  else{localStorage.setItem('planner-attesa',Date.now()+'');backup()}
+  alert('Collegamento riuscito.');impostazioni()
+ }catch(e){alert('Collegamento non riuscito. Controlla Internet, indirizzo e chiave.')}}
+async function ripristina(){try{const x=await chiama(cfg(),{azione:'leggi'});if(!valido(x.dati))throw 0;
+  if(confirm('Sostituire le prenotazioni con l’ultimo backup di Drive? ('+Object.keys(x.dati.pren).length+' prenotazioni)')){db=x.dati;blocco=false;if(salva())calendario()}
+ }catch(e){alert('Ripristino non riuscito.')}}
 function on(id,fn){document.getElementById(id).onclick=fn}
 async function invia(f){if(navigator.canShare?.({files:[f]})){try{await navigator.share({files:[f]})}catch(e){}return}
  const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;a.click()}
@@ -103,6 +125,8 @@ function impostazioni(){
  testata('Impostazioni',calendario);
  app.insertAdjacentHTML('beforeend',db.pacchetti.map((p,n)=>`<label>Nome pacchetto ${n+1}<input class="f pn" value="${esc(p)}"></label>`).join('')+
  '<button class="main" id="ok">Salva nomi</button><button class="main" id="exp">Esporta backup</button><label>Importa backup<input class="f" type="file" id="file" accept=".json,application/json"></label>');
+ app.insertAdjacentHTML('beforeend',`<h1>Backup Google Drive</h1><div class="box" id="stato-drive"></div><label>Indirizzo dello script<input class="f" id="url" autocapitalize="off" value="${esc(cfg().url||'')}"></label><label>Chiave segreta<input class="f" id="key" type="password" value="${esc(cfg().chiave||'')}"></label><button class="main" id="col">Collega e salva</button><button class="main" id="rip">Ripristina da Drive</button>`);
+ mostraBackup();on('col',collega);on('rip',ripristina);
  on('ok',()=>{document.querySelectorAll('.pn').forEach((x,n)=>db.pacchetti[n]=x.value.trim()||['Silver','Gold','Platinum','Superior'][n]);if(salva())calendario()});
  on('exp',async()=>{const f=new File([JSON.stringify(db)],'planner-backup-'+new Date().toISOString().slice(0,10)+'.json',{type:'application/json'});
   invia(f)});
@@ -112,6 +136,7 @@ function impostazioni(){
   }catch(x){alert('File di backup non valido.')}};
 }
 calendario();
+backup();addEventListener('online',backup);document.addEventListener('visibilitychange',backup);
 navigator.storage?.persist?.();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
 </script>
