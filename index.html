@@ -13,7 +13,8 @@
 :root{--bg:#F2F2F7;--card:#fff;--tx:#000;--sec:#6C6C70;--line:#D1D1D6;--blue:#007AFF;--s0:#D1D1D6;--s1:#FFCC00;--s2:#FF3B30;--s3:#34C759}
 @media(prefers-color-scheme:dark){:root{--bg:#000;--card:#1C1C1E;--tx:#fff;--sec:#98989F;--line:#38383A;--blue:#0A84FF;--s0:#48484A}}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-body{margin:0;background:var(--bg);color:var(--tx);font:17px -apple-system,sans-serif;padding:env(safe-area-inset-top) 14px calc(env(safe-area-inset-bottom) + 20px);max-width:520px;margin:auto}
+body{margin:0;background:var(--bg);color:var(--tx);font:17px -apple-system,sans-serif;padding:env(safe-area-inset-top) 14px calc(env(safe-area-inset-bottom) + 20px);max-width:520px;margin:auto;overflow-x:hidden}
+html{overflow-x:hidden}
 button,input,select,textarea{font:inherit;color:inherit}
 button{background:none;border:0;cursor:pointer;min-height:44px}
 .bar{display:flex;justify-content:space-between;align-items:center}
@@ -87,15 +88,14 @@ function calendario(){
   const st=[0,1,2,3].map(i=>stato(g,i));n+=st.filter(Boolean).length;
   h+=`<button data-g="${g}" class="${oggiSi?'oggi':''}" aria-label="${g}: ${st.map(s=>STATI[s]).join(', ')}"><span>${g}</span>${st.map(s=>`<i class="c${s}"></i>`).join('')}</button>`;
  }
- app.innerHTML=`<div class="bar"><button class="nav big" id="prev" aria-label="Mese precedente">‹</button><button class="nav" id="imp">Impostazioni</button><button class="nav big" id="next" aria-label="Mese successivo">›</button></div>
- <small>PLANNER</small><h1>${MESI[mese]} ${anno}</h1><div class="cal">${h}</div>
+ app.innerHTML=`<div class="bar"><small>PLANNER</small><button class="nav" id="imp">Impostazioni</button></div>
+ <h1>${MESI[mese]} ${anno}</h1><div class="cal">${h}</div>
  <div class="box bar"><span>N. prenotazioni: <b>${n} / ${giorni*4}</b></span><button class="nav" id="stampa">Stampa</button></div>`;
  on('stampa',()=>invia(new File([creaPDF(anno,mese,MESI[mese]+' '+anno,db.pren,db.pacchetti)],`planner-${anno}-${mese+1}.pdf`,{type:'application/pdf'})));
- const vai=d=>{const x=new Date(anno,mese+d,1);anno=x.getFullYear();mese=x.getMonth();calendario()};
- on('prev',()=>vai(-1));on('next',()=>vai(1));on('imp',impostazioni);
+ app.dataset.cal='1';on('imp',impostazioni);
  app.querySelectorAll('[data-g]').forEach(b=>b.onclick=()=>giorno(+b.dataset.g));
 }
-function testata(titolo,indietro){app.innerHTML=`<button class="nav" id="back">‹ Indietro</button><h1>${titolo}</h1>`;on('back',indietro);scrollTo(0,0)}
+function testata(titolo,indietro){delete app.dataset.cal;app.innerHTML=`<button class="nav" id="back">‹ Indietro</button><h1>${titolo}</h1>`;on('back',indietro);scrollTo(0,0)}
 function giorno(g){
  const nome=new Date(anno,mese,g).toLocaleDateString('it-IT',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
  testata(nome,calendario);
@@ -135,6 +135,18 @@ function impostazioni(){
    if(confirm('Sostituire tutte le prenotazioni con quelle del backup?')){db=d;nomiMeet();blocco=false;if(salva())calendario()}
   }catch(x){alert('File di backup non valido.')}};
 }
+let x0=null,y0=0,dx=0,asse='';
+const pannello=()=>app.querySelector('.cal');
+addEventListener('touchstart',e=>{x0=app.dataset.cal&&!dlg.open&&e.touches.length===1?e.touches[0].clientX:null;if(x0===null)return;y0=e.touches[0].clientY;dx=0;asse=''},{passive:true});
+addEventListener('touchmove',e=>{if(x0===null)return;const x=e.touches[0].clientX-x0,y=e.touches[0].clientY-y0;
+ if(!asse&&Math.hypot(x,y)>10)asse=Math.abs(x)>Math.abs(y)?'x':'y';
+ if(asse!=='x')return;e.preventDefault();dx=x;const c=pannello();c.style.transition='none';c.style.transform=`translateX(${dx}px)`},{passive:false});
+function fine(annulla){if(x0===null||asse!=='x'){x0=null;return}x0=null;const c=pannello();c.style.transition='transform .18s ease-out';
+ if(annulla||Math.abs(dx)<60){c.style.transform='';return}
+ const d=dx<0?1:-1;c.style.transform=`translateX(${-d*110}%)`;
+ setTimeout(()=>{if(!app.dataset.cal)return;const n=new Date(anno,mese+d,1);anno=n.getFullYear();mese=n.getMonth();calendario();
+  const k=pannello();k.style.transform=`translateX(${d*110}%)`;k.getBoundingClientRect();k.style.transition='transform .18s ease-out';k.style.transform=''},180)}
+addEventListener('touchend',()=>fine(false));addEventListener('touchcancel',()=>fine(true));
 calendario();
 backup();addEventListener('online',backup);document.addEventListener('visibilitychange',backup);
 navigator.storage?.persist?.();
