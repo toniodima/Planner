@@ -44,38 +44,52 @@ dialog button{display:block;width:100%;border-radius:12px;margin-top:8px}
 <dialog id="dlg"></dialog>
 <script src="pdf.js"></script>
 <script>
-const KEY='planner-v1',SALE=['Sala 1 piano terra – Mattina','Sala 1 piano terra – Pomeriggio','Sala 2 piano superiore – Mattina','Sala 2 piano superiore – Pomeriggio'],STATI=['Libero','Provvisorio','Acconto','Saldo'],MESI=['Gennaio','Febbraio','Marzo','Aprile','Maggio','Giugno','Luglio','Agosto','Settembre','Ottobre','Novembre','Dicembre'];
+const SALE=['Sala 1 piano terra – Mattina','Sala 1 piano terra – Pomeriggio','Sala 2 piano superiore – Mattina','Sala 2 piano superiore – Pomeriggio'],STATI=['Libero','Provvisorio','Acconto','Saldo'],MESI=['Gennaio','Febbraio','Marzo','Aprile','Maggio','Giugno','Luglio','Agosto','Settembre','Ottobre','Novembre','Dicembre'];
 const app=document.getElementById('app'),dlg=document.getElementById('dlg');
-let db={pren:{},pacchetti:['Silver','Gold','Platinum','Superior']},blocco=false;
-try{const s=localStorage.getItem(KEY);if(s)db=JSON.parse(s)}catch(e){blocco=true;alert('Impossibile leggere i dati salvati. Non modifico nulla: chiudi e riapri l’app.')}
-function nomiMeet(){if(db.pacchetti.every((p,n)=>p==='Pacchetto '+(n+1)))db.pacchetti=['Silver','Gold','Platinum','Superior']}
-nomiMeet();
+const STD=['Silver','Gold','Platinum','Superior'];
+let db={srv:{},coda:{},pacchetti:[...STD],pacMod:0,conflitti:[],pren:{}},blocco=false,vista=null;
+try{localStorage.removeItem('planner-v1');localStorage.removeItem('planner-attesa');const s=localStorage.getItem('planner-v2');if(s)db=JSON.parse(s)}catch(e){blocco=true;alert('Impossibile leggere i dati salvati. Non modifico nulla: chiudi e riapri l’app.')}
+function ricalcola(){db.pren={};for(const k in db.srv)if(!db.srv[k].del)db.pren[k]=db.srv[k];for(const k in db.coda){if(db.coda[k].val)db.pren[k]=db.coda[k].val;else delete db.pren[k]}}
+ricalcola();
+function persisti(){if(blocco)return false;ricalcola();try{localStorage.setItem('planner-v2',JSON.stringify(db));return true}catch(e){alert('Salvataggio non riuscito.');return false}}
+const rev=k=>db.srv[k]?.rev||0;
+function scrivi(k,val,base){db.coda[k]={val,base:db.coda[k]?db.coda[k].base:base,id:Date.now()+'-'+Math.random()}}
+function salva(){const ok=persisti();if(ok)setTimeout(sincronizza);return ok}
 let oggi=new Date(),anno=oggi.getFullYear(),mese=oggi.getMonth();
 const esc=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const chiave=(g,i)=>anno+'-'+String(mese+1).padStart(2,'0')+'-'+String(g).padStart(2,'0')+'-'+i;
 const stato=(g,i)=>db.pren[chiave(g,i)]?.stato||0;
-function salva(){if(blocco)return false;try{localStorage.setItem(KEY,JSON.stringify(db));localStorage.setItem('planner-attesa',Date.now()+'-'+Math.random());setTimeout(backup);return true}catch(e){alert('Salvataggio non riuscito.');return false}}
 const DRIVE='planner-drive';
 const cfg=()=>{try{return JSON.parse(localStorage.getItem(DRIVE))||{}}catch(e){return {}}};
 const valido=d=>d&&d.pren&&d.pacchetti?.length===4&&Object.values(d.pren).every(p=>[1,2,3].includes(p.stato)&&[0,1,2,3].includes(p.pacchetto));
-async function chiama(c,corpo){const x=await (await fetch(c.url,{method:'POST',body:JSON.stringify({chiave:c.chiave,telefono:c.telefono,...corpo})})).json();if(!x.ok)throw new Error(x.errore);return x}
-let invio=false;
-async function backup(){const c=cfg(),v=localStorage.getItem('planner-attesa');if(!c.url||!v||invio||blocco)return;invio=true;
- try{await chiama(c,{azione:'salva',dati:db});localStorage.setItem(DRIVE,JSON.stringify({...cfg(),ultimo:new Date().toLocaleString('it-IT')}));
-  if(localStorage.getItem('planner-attesa')===v)localStorage.removeItem('planner-attesa');else setTimeout(backup);mostraBackup()}catch(e){mostraBackup()}
- invio=false}
-function mostraBackup(){const e=document.getElementById('stato-drive');if(!e)return;const c=cfg();
- e.textContent=!c.url?'Non collegato':(localStorage.getItem('planner-attesa')?'Backup in attesa. ':'Backup aggiornato. ')+'Ultimo riuscito: '+(c.ultimo||'mai')}
+async function chiama(c,corpo){const x=await (await fetch(c.url,{method:'POST',body:JSON.stringify({chiave:c.chiave,telefono:c.telefono,...corpo})})).json();if(!x.ok)throw new Error('rifiutato');return x}
+let invio=false,errore=false;
+async function sincronizza(){const c=cfg();if(!c.url||invio||blocco)return;invio=true;
+ const inviata={...db.coda},pm=db.pacMod;
+ try{const x=await chiama(c,{azione:'sync',coda:inviata,pacchetti:pm?db.pacchetti:null});if(!x.comune)throw new Error('script vecchio');
+  const prima=JSON.stringify([db.pren,db.pacchetti,db.conflitti]);
+  db.srv=x.comune.pren;
+  for(const k in inviata){const no=x.conflitti.find(q=>q.k===k);
+   if(no){db.conflitti.push({k,val:db.coda[k].val});delete db.coda[k]}
+   else if(db.coda[k]?.id===inviata[k].id)delete db.coda[k];
+   else if(db.coda[k])db.coda[k].base=rev(k)}
+  if(db.pacMod===pm){db.pacMod=0;if(x.comune.pacchetti)db.pacchetti=x.comune.pacchetti}
+  persisti();errore=false;localStorage.setItem(DRIVE,JSON.stringify({...cfg(),ultimo:new Date().toLocaleString('it-IT')}));
+  if(prima!==JSON.stringify([db.pren,db.pacchetti,db.conflitti])&&vista&&!dlg.open&&x0===null){const y=scrollY;vista();scrollTo(0,y)}
+ }catch(e){errore=true}
+ invio=false;mostraStato();if(!errore&&(Object.keys(db.coda).length||db.pacMod))setTimeout(sincronizza)}
+function mostraStato(){const e=document.getElementById('stato-drive');if(!e)return;const c=cfg(),n=Object.keys(db.coda).length;
+ e.textContent=!c.url?'Non collegato: i telefoni non si sincronizzano':(errore?'Non sincronizzato. ':n?'Modifiche in attesa: '+n+'. ':'Sincronizzato. ')+'Ultima volta: '+(c.ultimo||'mai')}
 async function collega(){const url=document.getElementById('url').value.trim(),chiave=document.getElementById('key').value.trim();
  if(!url.startsWith('https://script.google.com/')||!url.endsWith('/exec')||chiave.length<16){alert('Controlla indirizzo (termina con /exec) e chiave (almeno 16 caratteri).');return}
- const c={url,chiave,telefono:cfg().telefono||Math.random().toString(36).slice(2,8)};
- try{const x=await chiama(c,{azione:'leggi'});localStorage.setItem(DRIVE,JSON.stringify(c));
-  if(!Object.keys(db.pren).length&&valido(x.dati)&&Object.keys(x.dati.pren).length&&confirm('Su Drive c’è un backup. Ripristinarlo?')){db=x.dati;salva()}
-  else{localStorage.setItem('planner-attesa',Date.now()+'');backup()}
-  alert('Collegamento riuscito.');impostazioni()
- }catch(e){alert('Collegamento non riuscito. Controlla Internet, indirizzo e chiave.')}}
-async function ripristina(){try{const x=await chiama(cfg(),{azione:'leggi'});if(!valido(x.dati))throw 0;
-  if(confirm('Sostituire le prenotazioni con l’ultimo backup di Drive? ('+Object.keys(x.dati.pren).length+' prenotazioni)')){db=x.dati;blocco=false;if(salva())calendario()}
+ const c={url,chiave,telefono:cfg().telefono||Math.random().toString(36).slice(2,10)};
+ try{const x=await chiama(c,{azione:'sync'});if(!x.comune)throw 0;localStorage.setItem(DRIVE,JSON.stringify(c));await sincronizza();alert('Collegamento riuscito.');impostazioni()}
+ catch(e){alert('Collegamento non riuscito. Controlla Internet, indirizzo, chiave e che lo script sia aggiornato.')}}
+function applica(d){const tutte=new Set([...Object.keys(db.pren),...Object.keys(d.pren)]);
+ for(const k of tutte){const p=d.pren[k];scrivi(k,p?{stato:p.stato,nome:p.nome,pacchetto:p.pacchetto,note:p.note}:null,rev(k))}
+ db.pacchetti=d.pacchetti;db.pacMod=Date.now();if(salva())calendario()}
+async function ripristina(){try{const x=await chiama(cfg(),{azione:'copia'});if(!x.dati){alert('Non c’è ancora una copia di un giorno precedente.');return}if(!valido(x.dati))throw 0;
+  if(confirm('Ripristinare la copia precedente su ENTRAMBI i telefoni? ('+Object.keys(x.dati.pren).length+' prenotazioni)'))applica(x.dati)
  }catch(e){alert('Ripristino non riuscito.')}}
 function on(id,fn){document.getElementById(id).onclick=fn}
 async function invia(f){if(navigator.canShare?.({files:[f]})){try{await navigator.share({files:[f]})}catch(e){}return}
@@ -92,20 +106,23 @@ function calendario(){
  <h1>${MESI[mese]} ${anno}</h1><div class="cal">${h}</div>
  <div class="box bar"><span>N. prenotazioni: <b>${n} / ${giorni*4}</b></span><button class="nav" id="stampa">Stampa</button></div>`;
  on('stampa',()=>invia(new File([creaPDF(anno,mese,MESI[mese]+' '+anno,db.pren,db.pacchetti)],`planner-${anno}-${mese+1}.pdf`,{type:'application/pdf'})));
- app.dataset.cal='1';on('imp',impostazioni);
+ app.dataset.cal='1';on('imp',impostazioni);vista=calendario;
+ if(db.conflitti.length){const d=document.createElement('div');d.className='box';
+  d.innerHTML='<b>Non salvate: l’altro telefono ha modificato prima queste caselle</b>'+db.conflitti.map(q=>{const [a,m,g,i]=q.k.split('-');return `<p>${g}/${m}/${a}, ${SALE[i]}<br>${q.val?esc([q.val.nome,db.pacchetti[q.val.pacchetto],STATI[q.val.stato],q.val.note].filter(Boolean).join(', ')):'Eliminazione'}</p>`}).join('')+'<button class="nav" id="letto">Ho letto, rimuovi avviso</button>';
+  app.prepend(d);on('letto',()=>{db.conflitti=[];persisti();calendario()})}
  app.querySelectorAll('[data-g]').forEach(b=>b.onclick=()=>giorno(+b.dataset.g));
 }
-function testata(titolo,indietro){delete app.dataset.cal;app.innerHTML=`<button class="nav" id="back">‹ Indietro</button><h1>${titolo}</h1>`;on('back',indietro);scrollTo(0,0)}
+function testata(titolo,indietro){delete app.dataset.cal;vista=null;app.innerHTML=`<button class="nav" id="back">‹ Indietro</button><h1>${titolo}</h1>`;on('back',indietro);scrollTo(0,0)}
 function giorno(g){
  const nome=new Date(anno,mese,g).toLocaleDateString('it-IT',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
- testata(nome,calendario);
+ testata(nome,calendario);vista=()=>giorno(g);
  SALE.forEach((s,i)=>{const p=db.pren[chiave(g,i)],b=document.createElement('button');
   b.className='slot c'+stato(g,i);
   b.innerHTML=`<b>${s.toUpperCase()}</b><br>${p?`${esc(p.nome)}<br>${esc(db.pacchetti[p.pacchetto])} · ${STATI[p.stato]}`+(p.note?`<br>${esc(p.note)}`:''):'Libero'}`;
   b.onclick=()=>scheda(g,i);app.append(b)});
 }
 function scheda(g,i){
- const k=chiave(g,i),old=db.pren[k];let st=old?old.stato:1;
+ const k=chiave(g,i),old=db.pren[k],base=rev(k);let st=old?old.stato:1;
  testata('Prenotazione',()=>giorno(g));
  app.insertAdjacentHTML('beforeend',`<div>${SALE[i]}</div><label>Stato<button class="f" id="st"></button></label>
  <label>Festeggiato<input class="f" id="nome" value="${esc(old?.nome||'')}"></label>
@@ -113,26 +130,26 @@ function scheda(g,i){
  <label>Note<textarea class="f" id="note" rows="4">${esc(old?.note||'')}</textarea></label>
  <button class="main" id="ok">Salva</button>${old?'<button class="red" id="del">Elimina prenotazione</button>':''}`);
  const bs=document.getElementById('st'),mostra=()=>{bs.textContent=STATI[st];bs.className='f c'+st};mostra();
- const elimina=()=>{if(confirm('Eliminare la prenotazione? Tutti i dati di questa casella saranno cancellati.')){delete db.pren[k];if(salva())giorno(g)}};
+ const elimina=()=>{if(confirm('Eliminare la prenotazione? Sarà cancellata su entrambi i telefoni.')){scrivi(k,null,base);if(salva())giorno(g)}};
  bs.onclick=e=>{e.preventDefault();
   dlg.innerHTML=STATI.map((s,n)=>`<button class="c${n}" data-s="${n}">${s}</button>`).join('')+'<button class="nav" data-s="x">Annulla</button>';
   dlg.querySelectorAll('button').forEach(b=>b.onclick=()=>{dlg.close();const v=b.dataset.s;if(v==='x')return;if(v==='0'){if(old)elimina();else giorno(g);return}st=+v;mostra()});
   dlg.showModal()};
- on('ok',()=>{db.pren[k]={stato:st,nome:document.getElementById('nome').value.trim(),pacchetto:+document.getElementById('pac').value,note:document.getElementById('note').value.trim()};if(salva())giorno(g)});
+ on('ok',()=>{scrivi(k,{stato:st,nome:document.getElementById('nome').value.trim(),pacchetto:+document.getElementById('pac').value,note:document.getElementById('note').value.trim()},base);if(salva())giorno(g)});
  if(old)on('del',elimina);
 }
 function impostazioni(){
  testata('Impostazioni',calendario);
  app.insertAdjacentHTML('beforeend',db.pacchetti.map((p,n)=>`<label>Nome pacchetto ${n+1}<input class="f pn" value="${esc(p)}"></label>`).join('')+
  '<button class="main" id="ok">Salva nomi</button><button class="main" id="exp">Esporta backup</button><label>Importa backup<input class="f" type="file" id="file" accept=".json,application/json"></label>');
- app.insertAdjacentHTML('beforeend',`<h1>Backup Google Drive</h1><div class="box" id="stato-drive"></div><label>Indirizzo dello script<input class="f" id="url" autocapitalize="off" value="${esc(cfg().url||'')}"></label><label>Chiave segreta<input class="f" id="key" type="password" value="${esc(cfg().chiave||'')}"></label><button class="main" id="col">Collega e salva</button><button class="main" id="rip">Ripristina da Drive</button>`);
- mostraBackup();on('col',collega);on('rip',ripristina);
- on('ok',()=>{document.querySelectorAll('.pn').forEach((x,n)=>db.pacchetti[n]=x.value.trim()||['Silver','Gold','Platinum','Superior'][n]);if(salva())calendario()});
+ app.insertAdjacentHTML('beforeend',`<h1>Sincronizzazione</h1><div class="box" id="stato-drive"></div><label>Indirizzo dello script<input class="f" id="url" autocapitalize="off" value="${esc(cfg().url||'')}"></label><label>Chiave segreta<input class="f" id="key" type="password" value="${esc(cfg().chiave||'')}"></label><button class="main" id="col">Collega</button><button class="main" id="rip">Ripristina copia precedente</button>`);
+ mostraStato();on('col',collega);on('rip',ripristina);
+ on('ok',()=>{document.querySelectorAll('.pn').forEach((x,n)=>db.pacchetti[n]=x.value.trim()||STD[n]);db.pacMod=Date.now();if(salva())calendario()});
  on('exp',async()=>{const f=new File([JSON.stringify(db)],'planner-backup-'+new Date().toISOString().slice(0,10)+'.json',{type:'application/json'});
   invia(f)});
  document.getElementById('file').onchange=async e=>{try{const d=JSON.parse(await e.target.files[0].text());
    if(!d.pren||d.pacchetti?.length!==4||!Object.values(d.pren).every(p=>[1,2,3].includes(p.stato)&&[0,1,2,3].includes(p.pacchetto)))throw 0;
-   if(confirm('Sostituire tutte le prenotazioni con quelle del backup?')){db=d;nomiMeet();blocco=false;if(salva())calendario()}
+   if(confirm('Sostituire le prenotazioni di ENTRAMBI i telefoni con quelle del backup?')){applica(d)}
   }catch(x){alert('File di backup non valido.')}};
 }
 let x0=null,y0=0,dx=0,asse='';
@@ -148,7 +165,8 @@ function fine(annulla){if(x0===null||asse!=='x'){x0=null;return}x0=null;const c=
   const k=pannello();k.style.transform=`translateX(${d*110}%)`;k.getBoundingClientRect();k.style.transition='transform .18s ease-out';k.style.transform=''},180)}
 addEventListener('touchend',()=>fine(false));addEventListener('touchcancel',()=>fine(true));
 calendario();
-backup();addEventListener('online',backup);document.addEventListener('visibilitychange',backup);
+sincronizza();addEventListener('online',sincronizza);document.addEventListener('visibilitychange',sincronizza);
+setInterval(()=>{if(!document.hidden)sincronizza()},15000);
 navigator.storage?.persist?.();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
 </script>
