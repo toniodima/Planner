@@ -6,28 +6,30 @@ const larg=(t,s,b)=>Array.from(t.normalize('NFD').replace(/[\u0300-\u036f]/g,'')
 function righe(t,s,max){const out=[];for(const par of String(t).split('\n')){let r='';for(let p of par.split(' ')){
  if(larg((r?r+' ':'')+p,s)<=max){r=r?r+' '+p:p;continue}
  if(r)out.push(r);r='';while(larg(p,s)>max){let n=p.length-1;while(n>1&&larg(p.slice(0,n),s)>max)n--;out.push(p.slice(0,n));p=p.slice(n)}r=p}out.push(r)}return out}
-const COL=['0.95 0.95 0.96','1 0.90 0.45','1 0.64 0.61','0.66 0.90 0.71'],STATI=['Libero','Provvisorio','Acconto','Saldo'];
-const SLOT=['Sala 1 – Mattina','Sala 1 – Pomeriggio','Sala 2 – Mattina','Sala 2 – Pomeriggio'];
+const COL=['0.95 0.95 0.96','1 0.90 0.45','1 0.54 0.50'],STATI=['Libero','Provvisorio','Acconto'];
 function creaPDF(anno,mese,titolo,pren,pacchetti){
  const pagine=[];let s='';
  const testo=(x,yy,t,size,b)=>{s+=`0 0 0 rg BT /${b?'B':'R'} ${size} Tf ${x.toFixed(1)} ${yy.toFixed(1)} Td (${enc(t).replace(/[\\()]/g,'\\$&')}) Tj ET\n`};
  const giorni=new Date(anno,mese+1,0).getDate(),k=anno+'-'+String(mese+1).padStart(2,'0')+'-';
- let tot=0;for(let d=1;d<=giorni;d++)for(let i=0;i<4;i++)if(pren[k+String(d).padStart(2,'0')+'-'+i])tot++;
+ let tot=0;for(let d=1;d<=giorni;d++)for(let i=0;i<6;i++)if(pren[k+String(d).padStart(2,'0')+'-'+i])tot++;
+ const taglia=(t,max)=>{t=String(t).replace(/\s+/g,' ').trim();if(larg(t,5.5)<=max)return t;while(t&&larg(t+'…',5.5)>max)t=t.slice(0,-1);return t+'…'};
  for(let d=1;d<=giorni;d++){
   const n=(d-1)%16;
-  if(!n){if(s)pagine.push(s);s='';testo(24,815,'PLANNER – '+titolo,13,true);testo(440,815,`N. prenotazioni: ${tot} / ${giorni*4}`,9)}
+  if(!n){if(s)pagine.push(s);s='';testo(24,815,'PLANNER – '+titolo,13,true);testo(440,815,`N. prenotazioni: ${tot} / ${giorni*6}`,9)}
   const X=24+Math.floor(n/8)*276,Y=806-(n%8)*97;
   const nome=new Date(anno,mese,d).toLocaleDateString('it-IT',{weekday:'long',day:'numeric',month:'long'});
   s+=`0.2 0.2 0.22 RG 1.6 w ${X-3} ${Y-96} 272 96 re S\n`;
   testo(X,Y-8,nome[0].toUpperCase()+nome.slice(1),8,true);
-  for(let i=0;i<4;i++){
-   const p=pren[k+String(d).padStart(2,'0')+'-'+i],x=X+Math.floor(i/2)*134,top=Y-11-(i%2)*42;
-   s+=`${COL[p?p.stato:0]} rg ${x} ${top-41} 132 41 re f\n`;
-   testo(x+3,top-7,SLOT[i],6,true);
-   let l=['Libero'];
-   if(p){l=[];const una=(t,max)=>{const v=righe(t.replace(/\s+/g,' ').trim(),6.5,126);if(v.length>max){v.length=max;let u=v[max-1];while(larg(u+'…',6.5)>126)u=u.slice(0,-1);v[max-1]=u+'…'}l.push(...v)};
-    una(p.nome||'(senza nome)',1);una(pacchetti[p.pacchetto]+' – '+STATI[p.stato],1);if(p.note)una('Note: '+p.note,2)}
-   l.forEach((t,j)=>testo(x+3,top-15-7.5*j,t,6.5));
+  const box=(i,etichetta,x,top,w,alto)=>{
+   const p=pren[k+String(d).padStart(2,'0')+'-'+i],st=p?Math.min(p.stato,2):0;
+   s+=`${COL[st]} rg ${x} ${top-alto} ${w} ${alto} re f\n`;
+   const info=p?[p.nome||'(senza nome)',pacchetti[p.pacchetto]+' – '+STATI[st],p.note||'']:['Libero'];
+   if(alto>20){testo(x+3,top-6,etichetta,5.5,true);info.forEach((t,j)=>t&&testo(x+3,top-12-6*j,taglia(t,w-6),5.5))}
+   else{testo(x+3,top-6,etichetta,5.5,true);testo(x+48,top-6,taglia(info.slice(0,2).join(' – '),w-51),5.5);if(info[2])testo(x+48,top-12.5,taglia(info[2],w-51),5.5)}};
+  let top=Y-11;
+  for(const [sala,m,po,se] of [['Sopra',2,3,4],['Sotto',0,1,5]]){
+   box(m,sala+' · Mattina',X,top,132,26);box(po,sala+' · Pomeriggio',X+134,top,132,26);top-=27;
+   box(se,'Sera '+sala.toLowerCase(),X,top,266,14.5);top-=15.5;
   }
  }
  pagine.push(s);

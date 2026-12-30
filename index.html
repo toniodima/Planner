@@ -10,7 +10,7 @@
 <link rel="manifest" href="manifest.json">
 <title>PLANNER</title>
 <style>
-:root{--bg:#F2F2F7;--card:#fff;--tx:#000;--sec:#6C6C70;--line:#D1D1D6;--blue:#007AFF;--s0:#D1D1D6;--s1:#FFCC00;--s2:#FF3B30;--s3:#34C759}
+:root{--bg:#F2F2F7;--card:#fff;--tx:#000;--sec:#6C6C70;--line:#D1D1D6;--blue:#007AFF;--s0:#D1D1D6;--s1:#FFCC00;--s2:#FF8A80;--sera:#8EC5FF}
 @media(prefers-color-scheme:dark){:root{--bg:#000;--card:#1C1C1E;--tx:#fff;--sec:#98989F;--line:#38383A;--blue:#0A84FF;--s0:#48484A}}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 body{margin:0;background:var(--bg);color:var(--tx);font:17px -apple-system,sans-serif;padding:env(safe-area-inset-top) 14px calc(env(safe-area-inset-bottom) + 20px);max-width:520px;margin:auto;overflow-x:hidden}
@@ -28,9 +28,14 @@ small{color:var(--sec);letter-spacing:1px}
 .cal i{display:block;height:4px;border-radius:2px;margin-top:2px}.cal i:nth-of-type(3){margin-top:5px}
 .wd{font-size:12px;color:var(--sec);padding-bottom:6px}
 .box{background:var(--card);border-radius:14px;padding:14px 16px;margin-top:12px}
-.slot{display:block;width:100%;text-align:left;border-radius:16px;padding:16px;margin-bottom:12px;min-height:104px;overflow-wrap:anywhere}
-.c0{background:var(--s0)}.c1{background:var(--s1);color:#000}.c2{background:var(--s2);color:#000}.c3{background:var(--s3);color:#000}
-label{display:block;margin-top:14px;color:var(--sec);font-size:14px}
+.due{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+h2{font-size:15px;margin:20px 0 8px}
+.slot{display:flex;flex-direction:column;align-items:flex-start;text-align:left;border-radius:14px;padding:10px;min-height:120px;font-size:14px;line-height:1.45;overflow-wrap:anywhere;min-width:0}
+.slot b{margin-bottom:4px}.larga{grid-column:1/-1;min-height:64px}
+.cal i:nth-of-type(5){margin-top:8px}.sera{background:var(--sera)}
+.leg{display:flex;justify-content:space-between;white-space:nowrap;font-size:clamp(10px,3vw,13px);color:var(--sec);margin-top:12px}
+.leg i{display:inline-block;width:10px;height:4px;border-radius:2px;margin-right:3px;vertical-align:middle}
+.c0{background:var(--s0)}.c1{background:var(--s1);color:#000}.c2{background:var(--s2);color:#000}label{display:block;margin-top:14px;color:var(--sec);font-size:14px}
 .f{display:block;width:100%;background:var(--card);border:0;border-radius:12px;padding:12px;margin-top:4px;font-size:17px;color:var(--tx);min-height:46px;text-align:left}
 .main{width:100%;background:var(--blue);color:#fff;border-radius:12px;margin-top:18px}
 .red{width:100%;color:var(--s2);margin-top:8px}
@@ -44,12 +49,13 @@ dialog button{display:block;width:100%;border-radius:12px;margin-top:8px}
 <dialog id="dlg"></dialog>
 <script src="pdf.js"></script>
 <script>
-const SALE=['Sala 1 piano terra – Mattina','Sala 1 piano terra – Pomeriggio','Sala 2 piano superiore – Mattina','Sala 2 piano superiore – Pomeriggio'],STATI=['Libero','Provvisorio','Acconto','Saldo'],MESI=['Gennaio','Febbraio','Marzo','Aprile','Maggio','Giugno','Luglio','Agosto','Settembre','Ottobre','Novembre','Dicembre'];
+const SALE=['Sala sotto – Mattina','Sala sotto – Pomeriggio','Sala sopra – Mattina','Sala sopra – Pomeriggio','Sala sopra – Sera','Sala sotto – Sera'],ORDINE=[2,3,0,1,4,5],STATI=['Libero','Provvisorio','Acconto'],MESI=['Gennaio','Febbraio','Marzo','Aprile','Maggio','Giugno','Luglio','Agosto','Settembre','Ottobre','Novembre','Dicembre'];
 const app=document.getElementById('app'),dlg=document.getElementById('dlg');
 const STD=['Silver','Gold','Platinum','Superior'];
 let db={srv:{},coda:{},pacchetti:[...STD],pacMod:0,conflitti:[],pren:{}},blocco=false,vista=null;
 try{localStorage.removeItem('planner-v1');localStorage.removeItem('planner-attesa');const s=localStorage.getItem('planner-v2');if(s)db=JSON.parse(s)}catch(e){blocco=true;alert('Impossibile leggere i dati salvati. Non modifico nulla: chiudi e riapri l’app.')}
-function ricalcola(){db.pren={};for(const k in db.srv)if(!db.srv[k].del)db.pren[k]=db.srv[k];for(const k in db.coda){if(db.coda[k].val)db.pren[k]=db.coda[k].val;else delete db.pren[k]}}
+function ricalcola(){ricomponi();for(const k in db.pren)if(db.pren[k].stato===3)db.pren[k]={...db.pren[k],stato:2}}
+function ricomponi(){db.pren={};for(const k in db.srv)if(!db.srv[k].del)db.pren[k]=db.srv[k];for(const k in db.coda){if(db.coda[k].val)db.pren[k]=db.coda[k].val;else delete db.pren[k]}}
 ricalcola();
 function persisti(){if(blocco)return false;ricalcola();try{localStorage.setItem('planner-v2',JSON.stringify(db));return true}catch(e){alert('Salvataggio non riuscito.');return false}}
 const rev=k=>db.srv[k]?.rev||0;
@@ -99,12 +105,13 @@ function calendario(){
  let n=0,h=['L','M','M','G','V','S','D'].map(x=>`<div class="wd">${x}</div>`).join('')+'<div></div>'.repeat(vuoti);
  for(let g=1;g<=giorni;g++){
   const oggiSi=g===oggi.getDate()&&mese===oggi.getMonth()&&anno===oggi.getFullYear();
-  const st=[0,1,2,3].map(i=>stato(g,i));n+=st.filter(Boolean).length;
-  h+=`<button data-g="${g}" class="${oggiSi?'oggi':''}" aria-label="${g}: ${st.map(s=>STATI[s]).join(', ')}"><span>${g}</span>${st.map(s=>`<i class="c${s}"></i>`).join('')}</button>`;
+  const st=ORDINE.map(i=>stato(g,i));n+=st.filter(Boolean).length;
+  h+=`<button data-g="${g}" class="${oggiSi?'oggi':''}" aria-label="${g}: ${st.map((s,j)=>SALE[ORDINE[j]]+' '+STATI[s]).join(', ')}"><span>${g}</span>${st.map((s,j)=>`<i class="${j>3&&s?'sera':'c'+s}"></i>`).join('')}</button>`;
  }
  app.innerHTML=`<div class="bar"><small>PLANNER</small><button class="nav" id="imp">Impostazioni</button></div>
  <h1>${MESI[mese]} ${anno}</h1><div class="cal">${h}</div>
- <div class="box bar"><span>N. prenotazioni: <b>${n} / ${giorni*4}</b></span><button class="nav" id="stampa">Stampa</button></div>`;
+ <div class="box bar"><span>N. prenotazioni: <b>${n} / ${giorni*6}</b></span><button class="nav" id="stampa">Stampa</button></div>
+ <div class="leg"><span><i class="c0"></i>Libero</span><span><i class="c1"></i>Provvisorio</span><span><i class="c2"></i>Acconto</span><span><i class="sera"></i>Sera prenotata</span></div>`;
  on('stampa',()=>invia(new File([creaPDF(anno,mese,MESI[mese]+' '+anno,db.pren,db.pacchetti)],`planner-${anno}-${mese+1}.pdf`,{type:'application/pdf'})));
  app.dataset.cal='1';on('imp',impostazioni);vista=calendario;
  if(db.conflitti.length){const d=document.createElement('div');d.className='box';
@@ -116,10 +123,12 @@ function testata(titolo,indietro){delete app.dataset.cal;vista=null;app.innerHTM
 function giorno(g){
  const nome=new Date(anno,mese,g).toLocaleDateString('it-IT',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
  testata(nome,calendario);vista=()=>giorno(g);
- SALE.forEach((s,i)=>{const p=db.pren[chiave(g,i)],b=document.createElement('button');
-  b.className='slot c'+stato(g,i);
-  b.innerHTML=`<b>${s.toUpperCase()}</b><br>${p?`${esc(p.nome)}<br>${esc(db.pacchetti[p.pacchetto])} · ${STATI[p.stato]}`+(p.note?`<br>${esc(p.note)}`:''):'Libero'}`;
-  b.onclick=()=>scheda(g,i);app.append(b)});
+ for(const [titolo,ids] of [['SALA SOPRA',[2,3,4]],['SALA SOTTO',[0,1,5]]]){
+  app.insertAdjacentHTML('beforeend',`<h2>${titolo}</h2><div class="due"></div>`);
+  ids.forEach(i=>{const p=db.pren[chiave(g,i)],b=document.createElement('button');
+   b.className='slot c'+stato(g,i)+(i>3?' larga':'');
+   b.innerHTML=`<b>${i>3?'Sera':i%2?'Pomeriggio':'Mattina'}</b>${p?[p.nome,db.pacchetti[p.pacchetto],STATI[p.stato],p.note].filter(Boolean).map(esc).join('<br>'):'Libero'}`;
+   b.onclick=()=>scheda(g,i);app.lastElementChild.append(b)})}
 }
 function scheda(g,i){
  const k=chiave(g,i),old=db.pren[k],base=rev(k);let st=old?old.stato:1;
